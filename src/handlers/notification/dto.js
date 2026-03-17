@@ -64,6 +64,14 @@ const FX_ACTIONS = [
   Action.FX_NOTIFY
 ]
 
+const decodeDataUriPayload = (payload) => {
+  if (typeof payload !== 'string' || !payload.startsWith('data:')) {
+    return payload
+  }
+
+  return decodePayload(payload, { asParsed: true })
+}
+
 const getOriginalPayload = async (content, payloadCache = undefined) => {
   let originalPayload
 
@@ -85,13 +93,14 @@ const getOriginalPayload = async (content, payloadCache = undefined) => {
 const getCallbackPayload = async (content, payloadCache = undefined, fromSwitch = false) => {
   const isIsoMode = API_TYPE === API_TYPES.iso20022
   const originalPayload = await getOriginalPayload(content, payloadCache)
+  const fallbackPayload = decodeDataUriPayload(content.payload)
   const finalPayload = originalPayload
-    ? decodePayload(originalPayload, { asParsed: false }).body
-    : content.payload
-  const fspiopObject = content.payload
-  let payloadForCallback = finalPayload
+    ? decodePayload(originalPayload, { asParsed: true })
+    : fallbackPayload
+  const fspiopObject = fallbackPayload ?? finalPayload
+  let payloadForCallback = finalPayload ?? fallbackPayload ?? content.payload
 
-  if (fspiopObject.errorInformation && fromSwitch) {
+  if (fspiopObject?.errorInformation && fromSwitch) {
     const fspiopError = ErrorHandler.CreateFSPIOPErrorFromErrorInformation(fspiopObject.errorInformation).toApiErrorObject(ERROR_HANDLING)
     // If we're in ISO mode and source is switch, then this is a hub-generated error (in current hub).
     // If so, we need to generate an ISO error to forward.
@@ -124,7 +133,7 @@ const notificationMessageDto = async (message, payloadCache = undefined) => {
 
   let id = content.uriParams?.id
   if (!id) {
-    id = fspiopObject.transferId || fspiopObject.commitRequestId
+    id = fspiopObject?.transferId || fspiopObject?.commitRequestId
   }
 
   return Object.freeze({
